@@ -1,0 +1,673 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Hermes Agent — 你的 AI 执行引擎</title>
+<style>
+  :root {
+    --bg: #0a0a0f;
+    --bg2: #111118;
+    --bg3: #1a1a28;
+    --cyan: #00d4ff;
+    --purple: #7c3aed;
+    --pink: #ec4899;
+    --text: #e2e8f0;
+    --text-dim: #64748b;
+    --glow: 0 0 20px rgba(0,212,255,.3), 0 0 60px rgba(0,212,255,.1);
+  }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html { scroll-behavior:smooth; }
+  body {
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    overflow-x: hidden;
+    line-height: 1.6;
+  }
+
+  /* ─── Grid Background ─── */
+  #grid-canvas {
+    position: fixed; inset:0; z-index:0;
+    pointer-events: none;
+  }
+
+  /* ─── Scanline overlay ─── */
+  .scanlines {
+    position: fixed; inset:0; z-index:1;
+    pointer-events: none;
+    background: repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 2px,
+      rgba(0,212,255,.015) 2px,
+      rgba(0,212,255,.015) 4px
+    );
+  }
+
+  /* ─── Navigation ─── */
+  nav {
+    position: fixed; top:0; left:0; right:0; z-index:100;
+    padding: 1rem 2rem;
+    display: flex; justify-content: space-between; align-items: center;
+    background: rgba(10,10,15,.8);
+    backdrop-filter: blur(12px);
+    border-bottom: 1px solid rgba(0,212,255,.1);
+  }
+  nav .logo {
+    font-size: 1.4rem; font-weight: 800;
+    background: linear-gradient(135deg, var(--cyan), var(--purple));
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    letter-spacing: 1px;
+  }
+  nav .logo span { color: var(--cyan); }
+  nav .nav-links a {
+    color: var(--text-dim); text-decoration: none; margin-left: 2rem;
+    font-size: .9rem; transition: color .3s; position: relative;
+  }
+  nav .nav-links a:hover { color: var(--cyan); }
+  nav .nav-links a::after {
+    content: ''; position: absolute; bottom:-4px; left:0; width:0; height:1px;
+    background: var(--cyan); transition: width .3s;
+  }
+  nav .nav-links a:hover::after { width:100%; }
+  .mobile-toggle { display:none; flex-direction:column; cursor:pointer; gap:5px; }
+  .mobile-toggle span { width:28px; height:2px; background:var(--text); transition:.3s; }
+
+  /* ─── Hero ─── */
+  .hero {
+    position: relative; z-index:2;
+    min-height: 100vh;
+    display: flex; flex-direction: column; justify-content: center; align-items: center;
+    text-align: center; padding: 2rem;
+  }
+  .hero-badge {
+    display: inline-block;
+    padding: .4rem 1.2rem;
+    border: 1px solid var(--purple);
+    border-radius: 999px;
+    font-size: .8rem;
+    color: var(--purple);
+    margin-bottom: 2rem;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+  }
+  .hero h1 {
+    font-size: clamp(2.5rem, 8vw, 5rem);
+    font-weight: 800;
+    line-height: 1.1;
+    margin-bottom: 0.5rem;
+  }
+  .hero h1 .gradient {
+    background: linear-gradient(135deg, var(--cyan), var(--purple), var(--pink));
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+  }
+  .hero h1 .cursor {
+    display: inline-block;
+    width: 3px; height: 1em;
+    background: var(--cyan);
+    margin-left: 2px;
+    animation: blink .8s step-end infinite;
+    vertical-align: text-bottom;
+  }
+  @keyframes blink { 50% { opacity:0; } }
+  .hero p {
+    font-size: clamp(1rem, 2.5vw, 1.3rem);
+    color: var(--text-dim);
+    max-width: 640px;
+    margin: 1.5rem auto 2.5rem;
+  }
+  .hero-actions {
+    display: flex; gap: 1rem; flex-wrap: wrap; justify-content: center;
+  }
+  .btn {
+    padding: .8rem 2rem; border-radius: 8px;
+    font-size: 1rem; font-weight: 600; text-decoration: none;
+    transition: all .3s; cursor: pointer; border: none;
+  }
+  .btn-primary {
+    background: linear-gradient(135deg, var(--cyan), #0099cc);
+    color: #000;
+    box-shadow: var(--glow);
+  }
+  .btn-primary:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 0 30px rgba(0,212,255,.5), 0 0 80px rgba(0,212,255,.2);
+  }
+  .btn-secondary {
+    background: transparent;
+    color: var(--cyan);
+    border: 1px solid rgba(0,212,255,.3);
+  }
+  .btn-secondary:hover {
+    border-color: var(--cyan);
+    box-shadow: var(--glow);
+    transform: translateY(-2px);
+  }
+
+  .hero-stat {
+    display: flex; gap: 3rem; margin-top: 4rem;
+    flex-wrap: wrap; justify-content: center;
+  }
+  .hero-stat-item { text-align: center; }
+  .hero-stat-item .num {
+    font-size: 2rem; font-weight: 800;
+    background: linear-gradient(135deg, var(--cyan), var(--purple));
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+  }
+  .hero-stat-item .label {
+    font-size: .8rem; color: var(--text-dim); margin-top: .3rem;
+  }
+
+  /* ─── Sections ─── */
+  section {
+    position: relative; z-index:2;
+    max-width: 1100px; margin: 0 auto; padding: 6rem 2rem;
+  }
+  .section-header {
+    text-align: center; margin-bottom: 4rem;
+  }
+  .section-header h2 {
+    font-size: clamp(1.8rem, 4vw, 2.5rem);
+    margin-bottom: 1rem;
+  }
+  .section-header h2 .highlight {
+    background: linear-gradient(135deg, var(--cyan), var(--purple));
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+  }
+  .section-header p {
+    color: var(--text-dim); max-width: 560px; margin: 0 auto;
+  }
+
+  /* ─── Features ─── */
+  .features-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 1.5rem;
+  }
+  .feature-card {
+    background: var(--bg2);
+    border: 1px solid rgba(0,212,255,.08);
+    border-radius: 16px;
+    padding: 2rem;
+    transition: all .4s;
+    position: relative; overflow: hidden;
+  }
+  .feature-card::before {
+    content: '';
+    position: absolute; top:0; left:0; right:0; height:2px;
+    background: linear-gradient(90deg, transparent, var(--cyan), transparent);
+    opacity:0; transition: opacity .4s;
+  }
+  .feature-card:hover::before { opacity:1; }
+  .feature-card:hover {
+    border-color: rgba(0,212,255,.2);
+    transform: translateY(-4px);
+    box-shadow: 0 8px 40px rgba(0,0,0,.4);
+  }
+  .feature-card .icon {
+    font-size: 2rem; margin-bottom: 1rem;
+  }
+  .feature-card h3 {
+    font-size: 1.2rem; margin-bottom: .8rem;
+    color: var(--cyan);
+  }
+  .feature-card p {
+    color: var(--text-dim); font-size: .9rem; line-height: 1.7;
+  }
+
+  /* ─── Terminal Demo ─── */
+  .terminal-demo {
+    background: #0d0d16;
+    border: 1px solid rgba(0,212,255,.12);
+    border-radius: 12px;
+    overflow: hidden;
+    margin: 2rem 0;
+  }
+  .terminal-demo .titlebar {
+    display: flex; align-items: center; gap: 8px;
+    padding: .8rem 1.2rem;
+    background: rgba(0,0,0,.3);
+    border-bottom: 1px solid rgba(255,255,255,.05);
+  }
+  .terminal-demo .titlebar .dot {
+    width: 12px; height: 12px; border-radius: 50%;
+  }
+  .terminal-demo .titlebar .dot:nth-child(1) { background:#ff5f57; }
+  .terminal-demo .titlebar .dot:nth-child(2) { background:#febc2e; }
+  .terminal-demo .titlebar .dot:nth-child(3) { background:#28c840; }
+  .terminal-demo .titlebar .label {
+    margin-left: auto; font-size: .8rem; color: var(--text-dim);
+  }
+  .terminal-demo pre {
+    padding: 1.5rem;
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+    font-size: .85rem;
+    line-height: 1.7;
+    overflow-x: auto;
+    color: #a0a0b8;
+  }
+  .terminal-demo pre .prompt { color: var(--cyan); }
+  .terminal-demo pre .cmd { color: #e2e8f0; }
+  .terminal-demo pre .output { color: #4ade80; }
+  .terminal-demo pre .comment { color: #64748b; font-style: italic; }
+
+  /* ─── Architecture ─── */
+  .arch-flow {
+    display: flex; align-items: center; justify-content: center;
+    flex-wrap: wrap; gap: 1rem;
+  }
+  .arch-node {
+    background: var(--bg2);
+    border: 1px solid rgba(0,212,255,.12);
+    border-radius: 12px; padding: 1.5rem 2rem;
+    text-align: center;
+    min-width: 140px;
+    transition: all .3s;
+  }
+  .arch-node:hover {
+    border-color: var(--cyan);
+    box-shadow: var(--glow);
+  }
+  .arch-node .arch-icon { font-size: 2rem; margin-bottom: .5rem; }
+  .arch-node .arch-label {
+    font-size: .85rem; color: var(--text-dim);
+  }
+  .arch-arrow {
+    font-size: 1.5rem; color: var(--purple);
+  }
+
+  /* ─── Stats ─── */
+  .stats-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 2rem;
+    text-align: center;
+  }
+  .stat-item {
+    padding: 2rem;
+    background: var(--bg2);
+    border-radius: 16px;
+    border: 1px solid rgba(0,212,255,.06);
+  }
+  .stat-item .stat-num {
+    font-size: 2.8rem; font-weight: 800;
+    background: linear-gradient(135deg, var(--cyan), var(--purple));
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+  }
+  .stat-item .stat-label {
+    color: var(--text-dim); margin-top: .5rem; font-size: .9rem;
+  }
+
+  /* ─── CTA ─── */
+  .cta-section {
+    text-align: center;
+  }
+  .cta-section h2 {
+    font-size: clamp(1.6rem, 4vw, 2.2rem);
+    margin-bottom: 1rem;
+  }
+  .cta-section p {
+    color: var(--text-dim); max-width: 500px; margin: 0 auto 2rem;
+  }
+
+  /* ─── Footer ─── */
+  footer {
+    position: relative; z-index:2;
+    text-align: center; padding: 3rem 2rem;
+    border-top: 1px solid rgba(0,212,255,.06);
+    color: var(--text-dim); font-size: .85rem;
+  }
+  footer a { color: var(--cyan); text-decoration: none; }
+
+  /* ─── Particles ─── */
+  #particles-canvas {
+    position: fixed; inset:0; z-index:0;
+    pointer-events: none;
+  }
+
+  /* ─── Scrollbar ─── */
+  ::-webkit-scrollbar { width: 6px; }
+  ::-webkit-scrollbar-track { background: var(--bg); }
+  ::-webkit-scrollbar-thumb { background: var(--text-dim); border-radius: 3px; }
+  ::-webkit-scrollbar-thumb:hover { background: var(--cyan); }
+
+  /* ─── Mobile ─── */
+  @media (max-width: 768px) {
+    .nav-links { display:none; }
+    .mobile-toggle { display:flex; }
+    .nav-links.open {
+      display: flex; flex-direction: column;
+      position: absolute; top:100%; left:0; right:0;
+      background: rgba(10,10,15,.95);
+      padding: 1rem 2rem; gap: 1rem;
+      border-bottom: 1px solid rgba(0,212,255,.1);
+    }
+    .nav-links.open a { margin-left:0; }
+    .hero-stat { gap: 1.5rem; }
+    .arch-arrow { transform: rotate(90deg); }
+  }
+</style>
+</head>
+<body>
+
+<canvas id="grid-canvas"></canvas>
+<canvas id="particles-canvas"></canvas>
+<div class="scanlines"></div>
+
+<nav>
+  <div class="logo">✦ HERMES</div>
+  <div class="nav-links" id="navLinks">
+    <a href="#features">特性</a>
+    <a href="#architecture">架构</a>
+    <a href="#stats">数据</a>
+    <a href="#cta">开始使用</a>
+  </div>
+  <div class="mobile-toggle" id="mobileToggle" onclick="toggleNav()">
+    <span></span><span></span><span></span>
+  </div>
+</nav>
+
+<section class="hero">
+  <div class="hero-badge">v0.14.0 · 开源</div>
+  <h1>
+    <span class="gradient" id="heroTitle">Hermes Agent</span><span class="cursor"></span>
+  </h1>
+  <p>
+    你的个人 AI 执行引擎。连接 50+ 工具和平台，从语音到代码，从<br class="hide-mobile">
+    微信到 TG，一切在终端中自动完成。
+  </p>
+  <div class="hero-actions">
+    <a href="#features" class="btn btn-primary">了解更多</a>
+    <a href="#cta" class="btn btn-secondary">立即部署</a>
+  </div>
+  <div class="hero-stat">
+    <div class="hero-stat-item">
+      <div class="num">50+</div>
+      <div class="label">集成工具</div>
+    </div>
+    <div class="hero-stat-item">
+      <div class="num">11+</div>
+      <div class="label">通信平台</div>
+    </div>
+    <div class="hero-stat-item">
+      <div class="num">79</div>
+      <div class="label">内置技能</div>
+    </div>
+    <div class="hero-stat-item">
+      <div class="num">100%</div>
+      <div class="label">开源</div>
+    </div>
+  </div>
+</section>
+
+<section id="features">
+  <div class="section-header">
+    <h2>强大的 <span class="highlight">核心能力</span></h2>
+    <p>从聊天到部署，Hermes Agent 覆盖你工作流的每一个环节。</p>
+  </div>
+  <div class="features-grid">
+    <div class="feature-card">
+      <div class="icon">🔌</div>
+      <h3>多平台接入</h3>
+      <p>微信、Telegram、Discord、Slack、WhatsApp……11 个通信平台全覆盖。一处对话，处处同步。</p>
+    </div>
+    <div class="feature-card">
+      <div class="icon">🧠</div>
+      <h3>模型路由</h3>
+      <p>日常对话走 Flash 省钱，复杂任务切 Pro 保质量。智能路由自动判断，不浪费一个 Token。</p>
+    </div>
+    <div class="feature-card">
+      <div class="icon">🛠️</div>
+      <h3>技能系统</h3>
+      <p>79 个内置技能 + 自定义扩展。从代码审查到天气查询，从 Git 操作到 YouTube 摘要，一句话搞定。</p>
+    </div>
+    <div class="feature-card">
+      <div class="icon">🌐</div>
+      <h3>浏览器自动化</h3>
+      <p>原生 CDP 浏览器控制 + 高级反检测套件。登录、填表、抓数据，像真人一样操作网页。</p>
+    </div>
+    <div class="feature-card">
+      <div class="icon">📅</div>
+      <h3>定时任务</h3>
+      <p>强大的 cron 引擎，支持定时推送报告、监控变化、数据采集。Agent 模式 + no_agent 模式双选项。</p>
+    </div>
+    <div class="feature-card">
+      <div class="icon">💾</div>
+      <h3>持久记忆</h3>
+      <p>跨会话记忆系统，自动保存用户偏好和环境事实。技能即程序记忆，越用越聪明。</p>
+    </div>
+    <div class="feature-card">
+      <div class="icon">🔐</div>
+      <h3>安全审批</h3>
+      <p>智能审批系统，危险操作自动拦截，敏感命令需确认。三级安全等级，自由调节。</p>
+    </div>
+    <div class="feature-card">
+      <div class="icon">🌍</div>
+      <h3>全面汉化</h3>
+      <p>完整的 i18n 国际化框架，16 种语言支持。系统提示、工具输出、审批弹窗全中文。</p>
+    </div>
+    <div class="feature-card">
+      <div class="icon">🎤</div>
+      <h3>语音交互</h3>
+      <p>本地 Whisper 语音识别 + 多引擎 TTS。说话就能指挥 Agent，解放双手。</p>
+    </div>
+  </div>
+</section>
+
+<section id="demo">
+  <div class="section-header">
+    <h2>真实的 <span class="highlight">终端体验</span></h2>
+    <p>这就是和 Hermes Agent 对话的感觉。</p>
+  </div>
+  <div class="terminal-demo">
+    <div class="titlebar">
+      <span class="dot"></span><span class="dot"></span><span class="dot"></span>
+      <span class="label">hermes@agent — 会话</span>
+    </div>
+    <pre><span class="prompt">👤 你</span> <span class="cmd">帮我查一下上海今天的天气，然后发到群里</span>
+<span class="prompt">✦ Hermes</span> <span class="output">好的，正在查上海天气...</span>
+<span class="prompt">✦ Hermes</span> <span class="comment"># 调用 weather skill</span>
+<span class="prompt">✦ Hermes</span> <span class="output">☀️ 上海今日晴，22-28°C，东风3级</span>
+<span class="prompt">✦ Hermes</span> <span class="output">✅ 已发送到 Telegram 群组</span>
+
+<span class="prompt">👤 你</span> <span class="cmd">看看这个项目 Star 涨了多少，写个报表明天9点发我</span>
+<span class="prompt">✦ Hermes</span> <span class="output">📊 GitHub 星榜已配置，每日 09:00 准时推送</span>
+<span class="prompt">✦ Hermes</span> <span class="comment"># cronjob 创建成功</span></pre>
+  </div>
+</section>
+
+<section id="architecture">
+  <div class="section-header">
+    <h2>优雅的 <span class="highlight">架构设计</span></h2>
+    <p>从你的消息到最终执行，每一步都清晰可溯。</p>
+  </div>
+  <div class="arch-flow">
+    <div class="arch-node"><div class="arch-icon">📱</div><div class="arch-label">微信 / TG / 终端</div></div>
+    <div class="arch-arrow">▶</div>
+    <div class="arch-node"><div class="arch-icon">🚪</div><div class="arch-label">Gateway</div></div>
+    <div class="arch-arrow">▶</div>
+    <div class="arch-node"><div class="arch-icon">🧠</div><div class="arch-label">LLM 引擎</div></div>
+    <div class="arch-arrow">▶</div>
+    <div class="arch-node"><div class="arch-icon">🛠️</div><div class="arch-label">技能 + 工具</div></div>
+    <div class="arch-arrow">▶</div>
+    <div class="arch-node"><div class="arch-icon">✅</div><div class="arch-label">执行</div></div>
+  </div>
+  <p style="text-align:center;color:var(--text-dim);margin-top:2rem;font-size:.9rem;">
+    支持本地运行、Docker 容器、SSH 远程、Modal 云等多后端部署
+  </p>
+</section>
+
+<section id="stats">
+  <div class="section-header">
+    <h2>用数据 <span class="highlight">说话</span></h2>
+    <p>Hermes Agent 的技术指标一览。</p>
+  </div>
+  <div class="stats-grid">
+    <div class="stat-item">
+      <div class="stat-num" data-target="50">0</div>
+      <div class="stat-label">集成工具</div>
+    </div>
+    <div class="stat-item">
+      <div class="stat-num" data-target="11">0</div>
+      <div class="stat-label">通信平台</div>
+    </div>
+    <div class="stat-item">
+      <div class="stat-num" data-target="79">0</div>
+      <div class="stat-label">内置技能</div>
+    </div>
+    <div class="stat-item">
+      <div class="stat-num" data-target="16">0</div>
+      <div class="stat-label">语言支持</div>
+    </div>
+    <div class="stat-item">
+      <div class="stat-num">v<span data-target="0.14">0</span></div>
+      <div class="stat-label">最新版本</div>
+    </div>
+  </div>
+</section>
+
+<section id="cta" class="cta-section">
+  <h2>准备好用 <span class="gradient" style="background:linear-gradient(135deg,var(--cyan),var(--purple));-webkit-background-clip:text;-webkit-text-fill-color:transparent;">AI Agent</span> 了吗？</h2>
+  <p>一分钟部署，零成本起步。你的个人 AI 执行引擎，等你启动。</p>
+  <div class="hero-actions">
+    <a href="https://hermes-agent.nousresearch.com/docs" class="btn btn-primary" target="_blank">📖 查看文档</a>
+    <a href="https://github.com/NousResearch/hermes-agent" class="btn btn-secondary" target="_blank">⭐ GitHub</a>
+  </div>
+</section>
+
+<footer>
+  <p>Hermes Agent · <a href="https://github.com/NousResearch/hermes-agent" target="_blank">GitHub</a> · 完全开源</p>
+  <p style="margin-top:.5rem;font-size:.8rem;">Made with ❤️  by Nous Research · 部署于 GitHub Pages</p>
+</footer>
+
+<script>
+// ─── Grid Background ───
+const gc = document.getElementById('grid-canvas');
+const gctx = gc.getContext('2d');
+let W, H;
+
+function resizeGrid() {
+  W = gc.width = window.innerWidth;
+  H = gc.height = window.innerHeight;
+}
+resizeGrid();
+window.addEventListener('resize', resizeGrid);
+
+function drawGrid() {
+  gctx.clearRect(0,0,W,H);
+  gctx.strokeStyle = 'rgba(0,212,255,.04)';
+  gctx.lineWidth = 1;
+  const step = 60;
+  for (let x = 0; x < W; x += step) {
+    gctx.beginPath(); gctx.moveTo(x,0); gctx.lineTo(x,H); gctx.stroke();
+  }
+  for (let y = 0; y < H; y += step) {
+    gctx.beginPath(); gctx.moveTo(0,y); gctx.lineTo(W,y); gctx.stroke();
+  }
+  requestAnimationFrame(drawGrid);
+}
+drawGrid();
+
+// ─── Particles ───
+const pc = document.getElementById('particles-canvas');
+const pctx = pc.getContext('2d');
+let pW, pH, particles = [];
+
+function resizeParticles() {
+  pW = pc.width = window.innerWidth;
+  pH = pc.height = window.innerHeight;
+}
+resizeParticles();
+window.addEventListener('resize', resizeParticles);
+
+class Particle {
+  constructor() { this.reset(); }
+  reset() {
+    this.x = Math.random() * pW;
+    this.y = Math.random() * pH;
+    this.size = Math.random() * 2 + .5;
+    this.speedX = (Math.random() - .5) * .4;
+    this.speedY = (Math.random() - .5) * .4;
+    this.opacity = Math.random() * .5 + .1;
+  }
+  update() {
+    this.x += this.speedX;
+    this.y += this.speedY;
+    if (this.x < 0 || this.x > pW || this.y < 0 || this.y > pH) this.reset();
+  }
+  draw() {
+    pctx.beginPath();
+    pctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+    pctx.fillStyle = `rgba(0,212,255,${this.opacity})`;
+    pctx.fill();
+  }
+}
+
+for (let i = 0; i < 80; i++) particles.push(new Particle());
+
+function animateParticles() {
+  pctx.clearRect(0,0,pW,pH);
+  particles.forEach(p => { p.update(); p.draw(); });
+  // draw connections
+  for (let i = 0; i < particles.length; i++) {
+    for (let j = i + 1; j < particles.length; j++) {
+      const dx = particles[i].x - particles[j].x;
+      const dy = particles[i].y - particles[j].y;
+      const dist = Math.sqrt(dx*dx + dy*dy);
+      if (dist < 180) {
+        pctx.beginPath();
+        pctx.moveTo(particles[i].x, particles[i].y);
+        pctx.lineTo(particles[j].x, particles[j].y);
+        pctx.strokeStyle = `rgba(0,212,255,${.08 * (1 - dist/180)})`;
+        pctx.lineWidth = .5;
+        pctx.stroke();
+      }
+    }
+  }
+  requestAnimationFrame(animateParticles);
+}
+animateParticles();
+
+// ─── Counter Animation ───
+function animateCounters() {
+  const counters = document.querySelectorAll('.stat-num[data-target]');
+  counters.forEach(counter => {
+    const target = parseFloat(counter.dataset.target);
+    const duration = 2000;
+    const start = performance.now();
+
+    function update(now) {
+      const elapsed = now - start;
+      const progress = Math.min(elapsed / duration, 1);
+      const eased = 1 - Math.pow(1 - progress, 3);
+      const current = Math.round(eased * target);
+      counter.textContent = current;
+      if (progress < 1) requestAnimationFrame(update);
+      else counter.textContent = target;
+    }
+    requestAnimationFrame(update);
+  });
+}
+
+// ─── Intersection Observer for counters ───
+const statsSection = document.getElementById('stats');
+const obs = new IntersectionObserver((entries) => {
+  entries.forEach(entry => {
+    if (entry.isIntersecting) {
+      animateCounters();
+      obs.disconnect();
+    }
+  });
+}, { threshold: .3 });
+obs.observe(statsSection);
+
+// ─── Mobile nav ───
+function toggleNav() {
+  document.getElementById('navLinks').classList.toggle('open');
+}
+
+// ─── Typewriter effect (disabled on mobile to save perf) ───
+</script>
+</body>
+</html>
